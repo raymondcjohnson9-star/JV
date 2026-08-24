@@ -1,0 +1,300 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.jv.assistant"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.jv.assistant"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.10.0")
+    implementation("androidx.compose.ui:ui:1.7.6")
+    implementation("androidx.compose.material3:material3:1.3.1")
+}<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+
+    <application
+        android:theme="@style/AppTheme"
+        android:label="JV">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+
+        </activity>
+
+    </application>
+
+</manifest><resources>
+    <string name="app_name">JV</string>
+</resources>package com.jv.assistant
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var speechRecognizer: SpeechRecognizer
+    private lateinit var textToSpeech: TextToSpeech
+
+    private var listening = mutableStateOf(false)
+    private var heardText = mutableStateOf("Tap the button and speak to JV.")
+
+    private val permissionLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                startListening()
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        textToSpeech = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                textToSpeech.language = Locale.US
+                textToSpeech.setSpeechRate(0.95f)
+            }
+        }
+
+        speechRecognizer =
+            if (SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(this)
+            }
+
+        speechRecognizer.setRecognitionListener(
+            object : RecognitionListener {
+
+                override fun onResults(results: Bundle?) {
+                    listening.value = false
+
+                    val resultsList =
+                        results?.getStringArrayList(
+                            SpeechRecognizer.RESULTS_RECOGNITION
+                        )
+
+                    val command = resultsList?.firstOrNull()
+
+                    if (command != null) {
+                        heardText.value = command
+                        respondToCommand(command)
+                    }
+                }
+
+                override fun onError(error: Int) {
+                    listening.value = false
+                    heardText.value = "I couldn't understand that."
+                }
+
+                override fun onReadyForSpeech(params: Bundle?) {
+                    listening.value = true
+                }
+
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {
+                    listening.value = false
+                }
+
+                override fun onPartialResults(
+                    partialResults: Bundle?
+                ) {}
+
+                override fun onEvent(
+                    eventType: Int,
+                    params: Bundle?
+                ) {}
+            }
+        )
+
+        setContent {
+            JVScreen(
+                listening = listening.value,
+                heardText = heardText.value,
+                onMicPressed = {
+                    requestMicrophone()
+                }
+            )
+        }
+    }
+
+    private fun requestMicrophone() {
+        if (
+            checkSelfPermission(
+                Manifest.permission.RECORD_AUDIO
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(
+                Manifest.permission.RECORD_AUDIO
+            )
+        } else {
+            startListening()
+        }
+    }
+
+    private fun startListening() {
+
+        val intent = Intent(
+            RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+        ).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE,
+                Locale.getDefault()
+            )
+
+            putExtra(
+                RecognizerIntent.EXTRA_PARTIAL_RESULTS,
+                true
+            )
+        }
+
+        listening.value = true
+        speechRecognizer.startListening(intent)
+    }
+
+    private fun respondToCommand(command: String) {
+
+        val response = when {
+            command.contains("hello", true) ->
+                "Hello. I'm JV."
+
+            command.contains("your name", true) ->
+                "My name is JV."
+
+            command.contains("how are you", true) ->
+                "I'm doing great."
+
+            command.contains("time", true) -> {
+                val time = java.text.SimpleDateFormat(
+                    "h:mm a",
+                    Locale.getDefault()
+                ).format(java.util.Date())
+
+                "The time is $time."
+            }
+
+            else ->
+                "I heard you say $command."
+        }
+
+        textToSpeech.speak(
+            response,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "JV_RESPONSE"
+        )
+    }
+
+    override fun onDestroy() {
+        speechRecognizer.destroy()
+        textToSpeech.shutdown()
+        super.onDestroy()
+    }
+}@Composable
+fun JVScreen(
+    listening: Boolean,
+    heardText: String,
+    onMicPressed: () -> Unit
+) {
+    MaterialTheme {
+
+        Surface(
+            modifier = Modifier.fillMaxSize()
+        ) {
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+
+                Text(
+                    text = "JV",
+                    style = MaterialTheme.typography.displayLarge
+                )
+
+                Spacer(
+                    modifier = Modifier.height(16.dp)
+                )
+
+                Text(
+                    text = if (listening)
+                        "Listening..."
+                    else
+                        "Ready"
+                )
+
+                Spacer(
+                    modifier = Modifier.height(32.dp)
+                )
+
+                Button(
+                    onClick = onMicPressed,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(60.dp)
+                ) {
+                    Text(
+                        if (listening)
+                            "Listening..."
+                        else
+                            "Talk to JV"
+                    )
+                }
+
+                Spacer(
+                    modifier = Modifier.height(32.dp)
+                )
+
+                Text(
+                    text = heardText
+                )
+            }
+        }
+    }
+}
